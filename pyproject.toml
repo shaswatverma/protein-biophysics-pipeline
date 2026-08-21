@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "protein-biophysics-pipeline"
+version = "1.0.0"
+description = "A structural bioinformatics toolkit for PDB protein structure analysis"
+readme = "README.md"
+requires-python = ">=3.9"
+authors = [{ name = "Shaswat Verma" }]
+license = { text = "MIT" }
+dependencies = [
+    "biopython>=1.81",
+    "matplotlib>=3.5",
+    "numpy>=1.22",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+protein-analyzer = "protein_analyzer.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
