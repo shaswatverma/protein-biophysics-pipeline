@@ -10,3 +10,7 @@ env/
 pdb_files/
 reports/
 .DS_Store
+
+# solubility benchmark: downloaded data and embedding cache
+data/
+.cache/

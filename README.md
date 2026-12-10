@@ -37,8 +37,11 @@ protein-biophysics-pipeline/
 │   ├── plots.py                 # all matplotlib figure generation
 │   ├── report.py                # PDF + HTML report assembly
 │   ├── cli.py                   # argparse command-line interface
+│   ├── esm_embeddings.py        # ESM-2 mean-pooled embeddings + disk cache
+│   ├── solubility_benchmark.py  # descriptors vs ESM-2 solubility benchmark
 │   └── logging_config.py
-├── tests/                       # pytest unit tests, offline (no network needed)
+├── tests/                       # pytest unit tests
+├── results/                     # solubility benchmark tables + figures
 └── .github/workflows/tests.yml  # CI: runs pytest on Python 3.10 & 3.11
 ```
 
@@ -92,6 +95,92 @@ protein-analyzer 1HHO -v
 ```
 
 Reports are written to `./reports/<PDB_ID>_report.{pdf,html}` by default.
+
+## Protein language model benchmark: predicting solubility
+
+Does a protein language model beat simple biophysics at predicting whether an
+*E. coli* protein is soluble? This benchmark answers that on the **eSOL**
+dataset ([AI4Protein/eSOL](https://huggingface.co/datasets/AI4Protein/eSOL),
+`train.csv`: 2,481 proteins; columns `name`, `aa_seq`, `gene`, `label`) with a
+like-for-like comparison:
+
+| Feature set | What it is |
+|---|---|
+| **Biophysical descriptors (6)** | molecular weight, pI, GRAVY, aromaticity, instability index, length — computed by this package's own `biophysics.analyze_chain` (it already works on a bare sequence) |
+| **ESM-2 embedding (480)** | `facebook/esm2_t12_35M_UR50D`, last hidden layer mean-pooled over real residues only (padding, BOS and EOS masked out), CPU inference |
+| **Descriptors + ESM-2 (486)** | both concatenated |
+
+Every feature set uses the **same folds, the same learners with the same fixed
+hyperparameters** (no tuning), and the **same metrics**. eSOL solubility is
+continuous (0–1), so both tasks are reported: **regression** on the raw value
+(Spearman ρ, R²; Ridge and XGBoost) and **classification** with *soluble* defined
+as label ≥ 0.5 (ROC-AUC, PR-AUC; logistic regression and XGBoost). Seed 42 throughout.
+
+**Split strategy.** Random splits leak homology between train and test, so
+sequences are clustered with **MMseqs2 at 30% identity** (80% coverage,
+sensitivity 7.5) and 5-fold `StratifiedGroupKFold` keeps every cluster on one
+side of each split. Cluster assignments are saved in `results/split_clusters.tsv`.
+(CD-HIT is not used because it cannot cluster below 40% identity.) If MMseqs2 is not
+installed, the command falls back to a random split and labels every output
+"RANDOM" with this limitation spelled out.
+
+```bash
+pip install torch --index-url https://download.pytorch.org/whl/cpu   # CPU-only wheel
+pip install -e ".[benchmark]"
+protein-analyzer benchmark --outdir results            # --mmseqs /path/to/mmseqs if not on PATH
+```
+
+The first run downloads eSOL and embeds all 2,481 sequences (~8 min on an 8-core
+laptop CPU). Embeddings are cached in `.cache/esm/` (`embeddings.npy` plus an
+`index.json` keyed by the SHA-256 of each sequence, so edited sequences are
+re-embedded), and later runs take about 4 minutes, mostly clustering and XGBoost.
+
+### Results (5-fold cluster-grouped CV, mean ± SD across folds)
+
+#### Classification (soluble = eSOL label ≥ 0.5; 1135/2481 positive)
+
+| Features | LogReg ROC-AUC | XGBoost ROC-AUC | LogReg PR-AUC | XGBoost PR-AUC |
+|---|---|---|---|---|
+| Biophysical descriptors (6) | 0.789 ± 0.029 | 0.812 ± 0.019 | 0.772 ± 0.039 | 0.781 ± 0.028 |
+| ESM-2 embedding (480) | 0.797 ± 0.011 | 0.814 ± 0.018 | 0.772 ± 0.023 | 0.790 ± 0.026 |
+| Descriptors + ESM-2 (486) | 0.802 ± 0.008 | 0.835 ± 0.016 | 0.775 ± 0.021 | 0.808 ± 0.025 |
+
+#### Regression (continuous eSOL solubility, 0-1)
+
+| Features | Ridge Spearman ρ | XGBoost Spearman ρ | Ridge R² | XGBoost R² |
+|---|---|---|---|---|
+| Biophysical descriptors (6) | 0.550 ± 0.045 | 0.602 ± 0.029 | 0.271 ± 0.046 | 0.366 ± 0.034 |
+| ESM-2 embedding (480) | 0.563 ± 0.015 | 0.604 ± 0.030 | 0.258 ± 0.034 | 0.362 ± 0.033 |
+| Descriptors + ESM-2 (486) | 0.575 ± 0.019 | 0.652 ± 0.035 | 0.276 ± 0.038 | 0.428 ± 0.046 |
+
+Values are mean ± SD across 5 folds (seed 42). Split: 5-fold CV grouped by MMseqs2 clusters at 30% sequence identity (2176 clusters); no cluster spans train and test.
+
+![ROC curves](results/roc_curves.png)
+
+![ESM-2 embedding PCA](results/esm2_pca.png)
+
+### What the numbers mean
+
+On their own, ESM-2 embeddings did **not** clearly beat six hand-computed
+descriptors: ROC-AUC 0.814 vs 0.812 with XGBoost and 0.797 vs 0.789 with logistic
+regression, gaps smaller than one fold-to-fold standard deviation. Regression is
+the same story (Spearman 0.604 vs 0.602). The clearest gain came from
+**combining** them: XGBoost on descriptors + ESM-2 reached ROC-AUC 0.835 ± 0.016
+and Spearman 0.652 ± 0.035, which suggests the embedding carries some
+information the global descriptors miss, but the improvement is modest
+(about +0.02 AUC) and comes from 5 folds on one dataset. The PCA shows no
+obvious solubility gradient in the first two components, consistent with the
+signal being weak and spread across many dimensions. Caveats: this is the
+smallest ESM-2 model with simple mean pooling and untuned models, all scores are
+from cross-validation on the eSOL training file rather than an independent test
+set, and at 30% identity eSOL forms 2,176 clusters for 2,481 proteins, so the
+grouped split removes only a modest amount of homology. Published eSOL models
+that fine-tune larger language models report higher scores; this benchmark
+shows what a frozen small model adds on a CPU, not the ceiling.
+
+The tests for this feature (`tests/test_solubility_benchmark.py`) download the
+35M-parameter ESM-2 weights once (cached in CI) and are skipped automatically
+when the `[benchmark]` extra is not installed.
 
 ## Optional: exact secondary structure via DSSP
 

@@ -2,3 +2,11 @@ biopython>=1.81
 matplotlib>=3.5
 numpy>=1.22
 pytest>=7.0
+# solubility benchmark (pip install -e ".[benchmark]"); CPU wheel:
+# pip install torch --index-url https://download.pytorch.org/whl/cpu
+torch>=2.1
+transformers>=4.40
+scikit-learn>=1.3
+xgboost>=2.0
+pandas>=1.5
+scipy>=1.10

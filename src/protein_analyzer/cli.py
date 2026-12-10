@@ -6,6 +6,7 @@ Examples
     protein-analyzer 1HHO --format html --outdir results
     protein-analyzer --local-file my_structure.pdb --pdb-id CUSTOM
     protein-analyzer --compare 1HHO 4HHB
+    protein-analyzer benchmark --outdir results
 """
 
 from __future__ import annotations
@@ -86,7 +87,55 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def build_benchmark_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="protein-analyzer benchmark",
+        description="Solubility benchmark on eSOL: biophysical descriptors vs ESM-2 "
+                    "embeddings (needs the [benchmark] extra).",
+    )
+    parser.add_argument("--data", default="data/esol/train.csv",
+                        help="eSOL train.csv (downloaded from HuggingFace if missing)")
+    parser.add_argument("--outdir", default="results", help="Directory for tables and figures")
+    parser.add_argument("--cache-dir", default=".cache/esm", help="ESM-2 embedding cache")
+    parser.add_argument("--threshold", type=float, default=0.5,
+                        help="Solubility cut-off for the classification task")
+    parser.add_argument("--folds", type=int, default=5, help="Number of CV folds")
+    parser.add_argument("--seed", type=int, default=42, help="Random seed")
+    parser.add_argument("--split", choices=["auto", "mmseqs2", "random"], default="auto",
+                        help="auto = MMseqs2 30%% identity clusters if found, else random")
+    parser.add_argument("--mmseqs", help="Path to the mmseqs binary (or set $MMSEQS)")
+    parser.add_argument("--batch-size", type=int, default=8, help="ESM-2 batch size")
+    parser.add_argument("--limit", type=int, help="Use a random subset of N proteins")
+    parser.add_argument("-v", "--verbose", action="store_true", help="Show tracebacks")
+    return parser
+
+
+def _run_benchmark_command(argv) -> int:
+    args = build_benchmark_parser().parse_args(argv)
+    try:
+        from .solubility_benchmark import main_benchmark
+        main_benchmark(
+            data=args.data, outdir=args.outdir, cache_dir=args.cache_dir,
+            threshold=args.threshold, n_folds=args.folds, seed=args.seed,
+            split=args.split, mmseqs_bin=args.mmseqs, batch_size=args.batch_size,
+            limit=args.limit,
+        )
+    except ImportError as exc:
+        logger.error("%s. Install the benchmark extra: pip install -e \".[benchmark]\"", exc)
+        return 1
+    except Exception as exc:
+        logger.error("Benchmark failed: %s", exc)
+        if args.verbose:
+            raise
+        return 1
+    return 0
+
+
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv and argv[0] == "benchmark":
+        return _run_benchmark_command(argv[1:])
+
     parser = build_parser()
     args = parser.parse_args(argv)
 

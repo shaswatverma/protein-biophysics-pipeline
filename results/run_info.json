@@ -1,0 +1,11 @@
+{
+  "n_proteins": 2481,
+  "threshold": 0.5,
+  "n_soluble": 1135,
+  "n_folds": 5,
+  "seed": 42,
+  "split": "mmseqs2",
+  "n_clusters": 2176,
+  "min_seq_id": 0.3,
+  "embedding_dim": 480
+}
