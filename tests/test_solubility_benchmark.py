@@ -68,6 +68,10 @@ def test_benchmark_end_to_end(esol20, emb20, tmp_path):
     assert auc.between(0, 1).all()
 
     paths = write_outputs(result, tmp_path / "results")
-    for key in ("csv", "markdown", "roc", "pca"):
+    paired = pd.read_csv(paths["paired"])
+    assert len(paired) == 2 * 2 * 2  # (ROC-AUC, Spearman) x 2 learners x (esm2, combined)
+    assert (paired["n_folds"] == 3).all()
+    assert "Paired per-fold" in paths["markdown"].read_text(encoding="utf-8")
+    for key in ("csv", "markdown", "paired", "roc", "pca"):
         assert paths[key].exists() and paths[key].stat().st_size > 0
     assert "RANDOM" in paths["markdown"].read_text(encoding="utf-8")

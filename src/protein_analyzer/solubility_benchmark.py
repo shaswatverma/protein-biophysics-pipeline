@@ -359,6 +359,71 @@ def to_markdown(result: BenchmarkResult) -> str:
         + _split_sentence(info),
         "",
     ]
+    return "\n".join(lines) + "\n" + paired_markdown(paired_comparison(t))
+
+
+PAIRED_METRICS = [("classification", "roc_auc"), ("regression", "spearman_rho")]
+
+
+def _fold_values(table, task, model, fs, metric) -> np.ndarray:
+    r = table[(table.task == task) & (table.model == model)
+              & (table.features == fs) & (table.metric == metric)].iloc[0]
+    return np.array([float(v) for v in str(r["folds"]).split(";")])
+
+
+def paired_comparison(table):
+    """Per-fold paired differences of each feature set against the baseline.
+
+    All feature sets are scored on the same folds, so fold k of one condition is
+    paired with fold k of the other. Reports the mean and SD of the per-fold
+    difference, how many folds the condition beat the baseline in, and a paired
+    t-test p-value (with few folds, treat p as indicative only).
+    """
+    import pandas as pd
+    from scipy.stats import ttest_rel
+
+    rows = []
+    for task, metric in PAIRED_METRICS:
+        sub = table[(table.task == task) & (table.metric == metric)]
+        for model in sub.model.unique():
+            base = _fold_values(table, task, model, "baseline", metric)
+            for fs in ("esm2", "combined"):
+                other = _fold_values(table, task, model, fs, metric)
+                d = other - base
+                ok = ~np.isnan(d)
+                p = ttest_rel(other[ok], base[ok]).pvalue if ok.sum() > 1 and d[ok].std() > 0 else np.nan
+                rows.append({
+                    "task": task, "metric": metric, "model": model,
+                    "features": fs, "vs": "baseline",
+                    "mean_diff": float(np.nanmean(d)),
+                    "std_diff": float(np.nanstd(d, ddof=1)) if ok.sum() > 1 else np.nan,
+                    "folds_won": int((d[ok] > 0).sum()), "n_folds": int(ok.sum()),
+                    "paired_t_p": float(p),
+                    "fold_diffs": ";".join(f"{v:+.4f}" for v in d),
+                })
+    return pd.DataFrame(rows)
+
+
+def paired_markdown(paired) -> str:
+    lines = [
+        "## Paired per-fold comparison against the descriptor baseline",
+        "",
+        "| Metric | Model | Features | Per-fold difference | Mean ± SD | Folds won | Paired t p |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for _, r in paired.iterrows():
+        diffs = ", ".join(f"{float(v):+.3f}" for v in r["fold_diffs"].split(";"))
+        lines.append(
+            f"| {r['metric']} | {r['model']} | {FEATURE_LABELS[r['features']]} | {diffs} | "
+            f"{r['mean_diff']:+.3f} ± {r['std_diff']:.3f} | {r['folds_won']}/{r['n_folds']} | "
+            f"{r['paired_t_p']:.3f} |")
+    lines += [
+        "",
+        "Every condition is scored on the same folds, so differences are paired by fold. "
+        "With this few folds the p-values are indicative only; the folds-won count is "
+        "the more direct consistency check.",
+        "",
+    ]
     return "\n".join(lines)
 
 
@@ -458,6 +523,8 @@ def write_outputs(result: BenchmarkResult, outdir: str | Path, make_plots: bool 
     table["split"] = result.info["split"]
     table.to_csv(paths["csv"], index=False)
     paths["markdown"].write_text(to_markdown(result), encoding="utf-8")
+    paths["paired"] = outdir / "paired_comparison.csv"
+    paired_comparison(result.table).to_csv(paths["paired"], index=False)
     info = {k: v for k, v in result.info.items() if k not in ("groups", "ids")}
     paths["info"].write_text(json.dumps(info, indent=2))
     pd.DataFrame({"name": result.info["ids"], "cluster": result.info["groups"]}).to_csv(

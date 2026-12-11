@@ -15,3 +15,18 @@
 | Descriptors + ESM-2 (486) | 0.575 ± 0.019 | 0.652 ± 0.035 | 0.276 ± 0.038 | 0.428 ± 0.046 |
 
 Values are mean ± SD across 5 folds (seed 42). Split: 5-fold CV grouped by MMseqs2 clusters at 30% sequence identity (2176 clusters); no cluster spans train and test.
+
+## Paired per-fold comparison against the descriptor baseline
+
+| Metric | Model | Features | Per-fold difference | Mean ± SD | Folds won | Paired t p |
+|---|---|---|---|---|---|---|
+| roc_auc | LogReg | ESM-2 embedding (480) | +0.024, +0.040, +0.005, -0.017, -0.013 | +0.008 ± 0.024 | 3/5 | 0.511 |
+| roc_auc | LogReg | Descriptors + ESM-2 (486) | +0.034, +0.041, +0.013, -0.012, -0.010 | +0.013 ± 0.025 | 3/5 | 0.295 |
+| roc_auc | XGBoost | ESM-2 embedding (480) | -0.008, +0.012, +0.017, -0.014, +0.003 | +0.002 ± 0.013 | 3/5 | 0.753 |
+| roc_auc | XGBoost | Descriptors + ESM-2 (486) | +0.025, +0.025, +0.031, +0.013, +0.021 | +0.023 ± 0.007 | 5/5 | 0.002 |
+| spearman_rho | Ridge | ESM-2 embedding (480) | +0.040, +0.055, +0.025, -0.024, -0.030 | +0.013 ± 0.038 | 3/5 | 0.478 |
+| spearman_rho | Ridge | Descriptors + ESM-2 (486) | +0.057, +0.056, +0.045, -0.016, -0.018 | +0.025 ± 0.038 | 3/5 | 0.220 |
+| spearman_rho | XGBoost | ESM-2 embedding (480) | -0.017, +0.016, +0.042, -0.026, -0.007 | +0.002 ± 0.028 | 2/5 | 0.902 |
+| spearman_rho | XGBoost | Descriptors + ESM-2 (486) | +0.055, +0.030, +0.073, +0.031, +0.060 | +0.050 ± 0.019 | 5/5 | 0.004 |
+
+Every condition is scored on the same folds, so differences are paired by fold. With this few folds the p-values are indicative only; the folds-won count is the more direct consistency check.
